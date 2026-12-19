@@ -1,0 +1,20 @@
+{
+  "name": "webtor-local-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local-first Webtor-class torrent streaming platform",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "postinstall": "rm -rf node_modules/fs-native-extensions",
+    "dev": "concurrently -n API,WEB -c cyan,magenta \"npm run dev --workspace=server\" \"npm run dev --workspace=web\"",
+    "build": "npm run build --workspace=server && npm run build --workspace=web",
+    "start": "npm run start --workspace=server",
+    "test": "npm run test --workspace=server && npm run test --workspace=web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
