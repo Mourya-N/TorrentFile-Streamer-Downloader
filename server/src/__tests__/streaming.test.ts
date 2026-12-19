@@ -125,6 +125,7 @@ describe('Fastify API & Streaming Integration', () => {
     getContiguousAvailableBytes() {
       return 16384;
     },
+    setStreamPriority() {},
     getPeers() {
       return [];
     },
@@ -142,6 +143,7 @@ describe('Fastify API & Streaming Integration', () => {
     ctx = await buildApp({
       dataDir: tmpDir,
       cacheDir: path.join(tmpDir, 'cache'),
+      downloadsDir: path.join(tmpDir, 'downloads'),
       dbPath: path.join(tmpDir, 'test.db'),
       engine: mockEngine,
     });
@@ -225,6 +227,34 @@ describe('Fastify API & Streaming Integration', () => {
       payload: {},
     });
     assert.equal(csrfRes.statusCode, 403);
+
+    const dnsRebindRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/torrents',
+      headers: { host: 'evil.example.com:4000' },
+    });
+    assert.equal(dnsRebindRes.statusCode, 403);
+
+    const dupSave1 = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/torrents/${fakeHash}/save/0`,
+      payload: {},
+    });
+    const dupSave2 = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/torrents/${fakeHash}/save/0`,
+      payload: {},
+    });
+    assert.equal(dupSave1.statusCode, 202);
+    assert.equal(dupSave2.statusCode, 202);
+    assert.equal((dupSave1.json() as { downloadId: string }).downloadId, (dupSave2.json() as { downloadId: string }).downloadId);
+
+    const badDestRes = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/torrents/${fakeHash}/save/0`,
+      payload: { destinationDir: '/etc' },
+    });
+    assert.equal(badDestRes.statusCode, 400);
 
     const patchRes = await ctx.app.inject({
       method: 'PATCH',

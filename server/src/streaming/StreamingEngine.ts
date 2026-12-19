@@ -116,6 +116,9 @@ export class StreamingEngine {
       }
     }
 
+    // Coordinate background downloads when active stream is starving/degraded
+    this.engine.setStreamPriority(torrentId, snapshot.shouldThrottleBackground);
+
     this.wsHub.broadcast('stream:buffer', {
       ...snapshot,
       fileProgress: file.progress,

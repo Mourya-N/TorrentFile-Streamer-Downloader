@@ -301,6 +301,21 @@ export class WebTorrentAdapter implements ITorrentEngine {
     return contiguousBytes;
   }
 
+  setStreamPriority(activeTorrentId: string | null, throttleBackground: boolean): void {
+    for (const t of this.client.torrents) {
+      const id = t.infoHash.toLowerCase();
+      if (activeTorrentId && id === activeTorrentId.toLowerCase()) continue;
+      if (throttleBackground) {
+        if (!t.paused) t.pause();
+      } else {
+        const meta = this.metaMap.get(id);
+        if (meta?.statusOverride !== 'paused' && t.paused) {
+          t.resume();
+        }
+      }
+    }
+  }
+
   getPeers(torrentId: string): PeerInfo[] {
     const t = this.client.torrents.find((item) => item.infoHash.toLowerCase() === torrentId.toLowerCase());
     if (!t) return [];

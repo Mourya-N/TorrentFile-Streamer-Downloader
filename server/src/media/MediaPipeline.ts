@@ -234,6 +234,12 @@ export class MediaPipeline {
     };
     this.activeJobs.set(jobId, { proc, meta });
 
+    proc.on('error', (err) => {
+      logger.error({ jobId, err }, 'Failed to spawn FFmpeg process');
+      meta.lastStderr.push(err.message);
+      this.activeJobs.delete(jobId);
+    });
+
     proc.stderr?.on('data', (chunk: Buffer) => {
       const line = chunk.toString().trim();
       if (!line) return;

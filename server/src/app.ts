@@ -48,8 +48,12 @@ export async function buildApp(overrides?: Partial<AppConfig> & { engine?: ITorr
     },
   });
 
-  // CSRF / Origin protection for state-mutating requests
+  // Host-header (DNS rebinding) & CSRF/Origin protection
   app.addHook('onRequest', async (req, reply) => {
+    const hostHeader = req.headers.host;
+    if (hostHeader && !/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(hostHeader)) {
+      return reply.code(403).send({ error: 'Untrusted Host header' });
+    }
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
       const origin = req.headers.origin;
       if (origin && !TRUSTED_LOCAL_ORIGIN.test(origin)) {
@@ -118,7 +122,7 @@ export async function buildApp(overrides?: Partial<AppConfig> & { engine?: ITorr
   const streaming = new StreamingEngine(engine, config, metrics, wsHub);
   const media = new MediaPipeline(config);
   const downloadManager = new DownloadManager(db, engine, config, wsHub);
-  const cacheManager = new CacheManager(config, engine);
+  const cacheManager = new CacheManager(config, engine, db);
   cacheManager.start();
 
   app.get('/api/v1/health', async () => ({
