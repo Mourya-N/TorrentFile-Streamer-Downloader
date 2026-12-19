@@ -121,6 +121,10 @@ describe('Fastify API & Streaming Integration', () => {
     prioritizeRange(_id, _idx, startByte, endByte, critical = false) {
       prioritizedCalls.push({ startByte, endByte, critical });
     },
+    deselectRange() {},
+    getContiguousAvailableBytes() {
+      return 16384;
+    },
     getPeers() {
       return [];
     },
@@ -211,6 +215,27 @@ describe('Fastify API & Streaming Integration', () => {
     const histBody = histRes.json() as { history: Array<{ position_seconds: number }> };
     assert.equal(histBody.history.length, 1);
     assert.equal(histBody.history[0].position_seconds, 120);
+  });
+
+  it('rejects cross-origin mutating requests and updates runtime settings', async () => {
+    const csrfRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/history/progress',
+      headers: { origin: 'https://evil.example.com' },
+      payload: {},
+    });
+    assert.equal(csrfRes.statusCode, 403);
+
+    const patchRes = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/api/v1/settings',
+      payload: { maxActiveTorrents: 8, lookAheadBytes: 32 * 1024 * 1024 },
+    });
+    assert.equal(patchRes.statusCode, 200);
+    const getRes = await ctx.app.inject({ method: 'GET', url: '/api/v1/settings' });
+    const body = getRes.json() as { settings: { maxActiveTorrents: number; lookAheadBytes: number } };
+    assert.equal(body.settings.maxActiveTorrents, 8);
+    assert.equal(body.settings.lookAheadBytes, 32 * 1024 * 1024);
   });
 });
 

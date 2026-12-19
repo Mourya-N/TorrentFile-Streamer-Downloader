@@ -85,6 +85,8 @@ export interface ITorrentEngine {
   getFileHandle(torrentId: string, fileIndex: number): ITorrentFileHandle | null;
   selectFile(torrentId: string, fileIndex: number, selected: boolean): void;
   prioritizeRange(torrentId: string, fileIndex: number, startByte: number, endByte: number, critical?: boolean): void;
+  deselectRange(torrentId: string, fileIndex: number, startByte: number, endByte: number): void;
+  getContiguousAvailableBytes(torrentId: string, fileIndex: number, fromByte: number): number;
   getPeers(torrentId: string): PeerInfo[];
   getPieceBitfield(torrentId: string): { totalPieces: number; pieceLength: number; completedPieces: number[] } | null;
   pauseTorrent(torrentId: string): Promise<void>;

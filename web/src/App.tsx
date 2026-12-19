@@ -28,7 +28,14 @@ import { useWebSocketEvents, type WsEventPayload } from './hooks/useWebSocketEve
 import { VideoPlayer } from './components/VideoPlayer';
 import { TorrentExplorer } from './components/TorrentExplorer';
 import { DiagnosticsDrawer } from './components/DiagnosticsDrawer';
-import type { LibraryItem, TorrentFileInfo, TorrentSessionInfo, WatchHistoryItem } from './types/api';
+import type {
+  CacheUsageSnapshot,
+  DownloadJob,
+  LibraryItem,
+  TorrentFileInfo,
+  TorrentSessionInfo,
+  WatchHistoryItem,
+} from './types/api';
 
 type NavTab = 'home' | 'stream' | 'library' | 'downloads' | 'history' | 'settings';
 
@@ -48,11 +55,14 @@ export function App() {
 
   const [history, setHistory] = useState<WatchHistoryItem[]>([]);
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([]);
+  const [downloadJobs, setDownloadJobs] = useState<DownloadJob[]>([]);
   const [downloadsInfo, setDownloadsInfo] = useState<{ downloadsDir: string; availableDiskBytes: number }>({
     downloadsDir: '',
     availableDiskBytes: 0,
   });
   const [settings, setSettings] = useState<Record<string, unknown>>({});
+  const [cacheUsage, setCacheUsage] = useState<CacheUsageSnapshot | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -73,8 +83,10 @@ export function App() {
       setTorrents(tRes.torrents);
       setHistory(hRes.history);
       setLibraryItems(lRes.items);
+      setDownloadJobs(dRes.downloads || []);
       setDownloadsInfo({ downloadsDir: dRes.downloadsDir, availableDiskBytes: dRes.availableDiskBytes });
       setSettings(sRes.settings);
+      setCacheUsage(sRes.cacheUsage || null);
     } catch {
       // initial load retry handled by WS/navigation
     }
@@ -132,6 +144,28 @@ export function App() {
     } else if (msg.event === 'torrent:removed') {
       const { id } = msg.payload as { id: string };
       setTorrents((prev) => prev.filter((t) => t.id !== id));
+    } else if (msg.event === 'download:progress') {
+      const dp = msg.payload as {
+        id: string;
+        status: DownloadJob['status'];
+        bytesTransferred: number;
+        totalBytes: number;
+        speedBps?: number;
+        etaSeconds?: number | null;
+      };
+      setDownloadJobs((prev) =>
+        prev.map((j) =>
+          j.id === dp.id
+            ? {
+                ...j,
+                status: dp.status,
+                bytes_transferred: dp.bytesTransferred,
+                speedBps: dp.speedBps,
+                etaSeconds: dp.etaSeconds,
+              }
+            : j
+        )
+      );
     }
   }, []);
 
@@ -613,7 +647,56 @@ export function App() {
               </div>
             </div>
 
+            {downloadJobs.length > 0 && (
+              <div className="space-y-3">
+                <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Saved File Queue</h2>
+                {downloadJobs.map((job) => {
+                  const pct = job.total_bytes > 0 ? Math.min(100, (job.bytes_transferred / job.total_bytes) * 100) : 0;
+                  return (
+                    <div key={job.id} className="rounded-2xl glass-panel p-4 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold truncate">{job.file_name}</span>
+                        <span className="text-xs font-mono text-zinc-400 shrink-0">
+                          {job.status} • {formatBytes(job.bytes_transferred)} / {formatBytes(job.total_bytes)} ({pct.toFixed(1)}%)
+                        </span>
+                      </div>
+                      <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
+                        <div className="h-full bg-emerald-500 transition-all" style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="flex items-center justify-between text-xs text-zinc-400 font-mono">
+                        <span>
+                          {job.speedBps ? `↓ ${formatSpeed(job.speedBps)}` : '—'}
+                          {job.etaSeconds ? ` • ETA ${formatDuration(job.etaSeconds)}` : ''}
+                        </span>
+                        <div className="flex gap-3">
+                          {job.status === 'downloading' && (
+                            <button onClick={() => void api.pauseDownload(job.id).then(refreshAll)} className="text-amber-400">
+                              Pause
+                            </button>
+                          )}
+                          {(job.status === 'paused' || job.status === 'error') && (
+                            <button onClick={() => void api.resumeDownload(job.id).then(refreshAll)} className="text-blue-400">
+                              Resume
+                            </button>
+                          )}
+                          {job.status !== 'completed' && job.status !== 'cancelled' && (
+                            <button onClick={() => void api.cancelDownload(job.id).then(refreshAll)} className="text-red-400">
+                              Cancel
+                            </button>
+                          )}
+                          <button onClick={() => void api.removeDownload(job.id).then(refreshAll)} className="text-zinc-400">
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="space-y-3">
+              <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Torrent Sessions</h2>
               {torrents.map((t) => (
                 <div key={t.id} className="rounded-2xl glass-panel p-4 space-y-2">
                   <div className="flex items-center justify-between">
@@ -698,33 +781,129 @@ export function App() {
         {tab === 'settings' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6 max-w-2xl">
             <h1 className="text-xl font-bold">Settings & Storage</h1>
-            <div className="rounded-2xl glass-panel p-6 space-y-4 text-xs">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingSettings(true);
+                try {
+                  await api.updateSettings({
+                    downloadsDir: String(settings.downloadsDir || ''),
+                    maxCacheSizeBytes: Number(settings.maxCacheSizeBytes) || 20 * 1024 * 1024 * 1024,
+                    maxActiveTorrents: Number(settings.maxActiveTorrents) || 5,
+                    maxConnectionsPerTorrent: Number(settings.maxConnectionsPerTorrent) || 120,
+                    startupBufferBytes: Number(settings.startupBufferBytes) || 16 * 1024 * 1024,
+                    lookAheadBytes: Number(settings.lookAheadBytes) || 96 * 1024 * 1024,
+                    preferHardwareAccel: Boolean(settings.preferHardwareAccel),
+                  });
+                  showToast('Settings saved & applied live');
+                  void refreshAll();
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Failed to save settings');
+                } finally {
+                  setSavingSettings(false);
+                }
+              }}
+              className="rounded-2xl glass-panel p-6 space-y-4 text-xs"
+            >
               <div>
-                <div className="text-zinc-400 mb-1">Downloads Directory</div>
-                <div className="font-mono text-zinc-200 bg-black/30 px-3 py-2 rounded-xl">
-                  {String(settings.downloadsDir || '')}
-                </div>
+                <label className="block text-zinc-400 mb-1">Downloads Directory</label>
+                <input
+                  type="text"
+                  value={String(settings.downloadsDir || '')}
+                  onChange={(e) => setSettings((s) => ({ ...s, downloadsDir: e.target.value }))}
+                  className="w-full font-mono text-zinc-200 bg-black/30 border border-white/10 px-3 py-2 rounded-xl focus:outline-none focus:border-blue-500"
+                />
               </div>
+
               <div>
                 <div className="text-zinc-400 mb-1">Streaming Cache Directory</div>
-                <div className="font-mono text-zinc-200 bg-black/30 px-3 py-2 rounded-xl">
+                <div className="font-mono text-zinc-300 bg-black/30 px-3 py-2 rounded-xl">
                   {String(settings.cacheDir || '')}
                 </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <div className="text-zinc-400 mb-1">Max Active Torrents</div>
-                  <div className="font-mono text-zinc-200">{String(settings.maxActiveTorrents || 5)}</div>
-                </div>
-                <div>
-                  <div className="text-zinc-400 mb-1">Apple Silicon Hardware Accel</div>
-                  <div className="font-mono text-emerald-400">
-                    {settings.preferHardwareAccel ? 'Enabled (VideoToolbox)' : 'Software (libx264)'}
+                {cacheUsage && (
+                  <div className="mt-2 space-y-1">
+                    <div className="flex justify-between text-zinc-400 font-mono">
+                      <span>Cache Usage: {formatBytes(cacheUsage.usedBytes)} / {formatBytes(cacheUsage.maxBytes)}</span>
+                      <span>{cacheUsage.utilizationPct}%</span>
+                    </div>
+                    <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
+                      <div className="h-full bg-blue-500" style={{ width: `${Math.min(100, cacheUsage.utilizationPct)}%` }} />
+                    </div>
                   </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-zinc-400 mb-1">Max Cache Size (GB)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={Math.round((Number(settings.maxCacheSizeBytes) || 20 * 1024 * 1024 * 1024) / (1024 * 1024 * 1024))}
+                    onChange={(e) =>
+                      setSettings((s) => ({ ...s, maxCacheSizeBytes: Math.max(1, Number(e.target.value)) * 1024 * 1024 * 1024 }))
+                    }
+                    className="w-full font-mono text-zinc-200 bg-black/30 border border-white/10 px-3 py-2 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1">Max Active Torrents</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={25}
+                    value={Number(settings.maxActiveTorrents) || 5}
+                    onChange={(e) => setSettings((s) => ({ ...s, maxActiveTorrents: Number(e.target.value) }))}
+                    className="w-full font-mono text-zinc-200 bg-black/30 border border-white/10 px-3 py-2 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1">Max Connections / Torrent</label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={300}
+                    value={Number(settings.maxConnectionsPerTorrent) || 120}
+                    onChange={(e) => setSettings((s) => ({ ...s, maxConnectionsPerTorrent: Number(e.target.value) }))}
+                    className="w-full font-mono text-zinc-200 bg-black/30 border border-white/10 px-3 py-2 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1">Look-Ahead Window (MB)</label>
+                  <input
+                    type="number"
+                    min={4}
+                    max={256}
+                    value={Math.round((Number(settings.lookAheadBytes) || 96 * 1024 * 1024) / (1024 * 1024))}
+                    onChange={(e) =>
+                      setSettings((s) => ({ ...s, lookAheadBytes: Math.max(4, Number(e.target.value)) * 1024 * 1024 }))
+                    }
+                    className="w-full font-mono text-zinc-200 bg-black/30 border border-white/10 px-3 py-2 rounded-xl"
+                  />
                 </div>
               </div>
-              <div className="pt-2 border-t border-white/10">
+
+              <label className="flex items-center gap-2.5 text-zinc-200 pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.preferHardwareAccel)}
+                  onChange={(e) => setSettings((s) => ({ ...s, preferHardwareAccel: e.target.checked }))}
+                  className="accent-blue-500"
+                />
+                <span>Prefer Apple Silicon Hardware Acceleration (VideoToolbox)</span>
+              </label>
+
+              <div className="pt-3 border-t border-white/10 flex flex-wrap gap-3">
                 <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold transition disabled:opacity-50"
+                >
+                  {savingSettings ? 'Saving…' : 'Save Settings'}
+                </button>
+                <button
+                  type="button"
                   onClick={async () => {
                     await api.cleanupCache();
                     showToast('Streaming cache cleaned');
@@ -735,7 +914,7 @@ export function App() {
                   Clear Streaming Cache
                 </button>
               </div>
-            </div>
+            </form>
           </motion.div>
         )}
       </main>

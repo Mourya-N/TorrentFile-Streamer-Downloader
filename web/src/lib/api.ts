@@ -1,4 +1,6 @@
 import type {
+  CacheUsageSnapshot,
+  DownloadJob,
   LibraryItem,
   MediaProbeResult,
   PerformanceSnapshot,
@@ -103,11 +105,35 @@ export const api = {
     return request('/api/v1/history', { method: 'DELETE' });
   },
 
-  getDownloads(): Promise<{ downloads: unknown[]; downloadsDir: string; availableDiskBytes: number }> {
+  getDownloads(): Promise<{ downloads: DownloadJob[]; downloadsDir: string; availableDiskBytes: number }> {
     return request('/api/v1/downloads');
   },
 
-  getSettings(): Promise<{ settings: Record<string, unknown>; availableCacheDiskBytes: number }> {
+  pauseDownload(id: string): Promise<void> {
+    return request(`/api/v1/downloads/${encodeURIComponent(id)}/pause`, { method: 'POST' });
+  },
+
+  resumeDownload(id: string): Promise<DownloadJob> {
+    return request(`/api/v1/downloads/${encodeURIComponent(id)}/resume`, { method: 'POST' });
+  },
+
+  cancelDownload(id: string): Promise<void> {
+    return request(`/api/v1/downloads/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
+  },
+
+  removeDownload(id: string): Promise<void> {
+    return request(`/api/v1/downloads/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  setPlaybackState(torrentId: string, fileIndex: number, paused: boolean): Promise<void> {
+    return request(`/api/v1/torrents/${encodeURIComponent(torrentId)}/playback-state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileIndex, paused }),
+    });
+  },
+
+  getSettings(): Promise<{ settings: Record<string, unknown>; cacheUsage?: CacheUsageSnapshot; availableCacheDiskBytes: number }> {
     return request('/api/v1/settings');
   },
 
@@ -131,9 +157,11 @@ export const api = {
     return `/api/v1/torrents/${encodeURIComponent(torrentId)}/stream/${fileIndex}`;
   },
 
-  remuxUrl(torrentId: string, fileIndex: number, audioIdx: number, startSec = 0): string {
+  remuxUrl(torrentId: string, fileIndex: number, audioIdx: number, startSec = 0, videoCodec?: string, transcode = false): string {
     const startParam = startSec > 0 ? `&start=${Math.floor(startSec)}` : '';
-    return `/api/v1/torrents/${encodeURIComponent(torrentId)}/remux/${fileIndex}?audio=${audioIdx}${startParam}`;
+    const codecParam = videoCodec ? `&videoCodec=${encodeURIComponent(videoCodec)}` : '';
+    const transcodeParam = transcode ? '&transcode=true' : '';
+    return `/api/v1/torrents/${encodeURIComponent(torrentId)}/remux/${fileIndex}?audio=${audioIdx}${startParam}${codecParam}${transcodeParam}`;
   },
 
   downloadUrl(torrentId: string, fileIndex: number): string {

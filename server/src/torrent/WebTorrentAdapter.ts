@@ -243,6 +243,64 @@ export class WebTorrentAdapter implements ITorrentEngine {
     }
   }
 
+  deselectRange(torrentId: string, fileIndex: number, startByte: number, endByte: number): void {
+    const t = this.client.torrents.find((item) => item.infoHash.toLowerCase() === torrentId.toLowerCase());
+    if (!t || !t.files[fileIndex] || !t.pieceLength) return;
+
+    const file = t.files[fileIndex];
+    const clampedStart = Math.max(0, Math.min(startByte, file.length - 1));
+    const clampedEnd = Math.max(clampedStart, Math.min(endByte, file.length - 1));
+
+    const absStart = file.offset + clampedStart;
+    const absEnd = file.offset + clampedEnd;
+
+    let startPiece = Math.floor(absStart / t.pieceLength);
+    let endPiece = Math.min(t.pieces.length - 1, Math.floor(absEnd / t.pieceLength));
+
+    // Preserve boundary pieces if adjacent files are selected
+    const meta = this.metaMap.get(t.infoHash.toLowerCase());
+    if (meta) {
+      for (const otherIdx of meta.selectedFiles) {
+        if (otherIdx === fileIndex) continue;
+        const other = t.files[otherIdx];
+        if (!other || other.length === 0) continue;
+        const oStart = Math.floor(other.offset / t.pieceLength);
+        const oEnd = Math.floor((other.offset + other.length - 1) / t.pieceLength);
+        if (startPiece >= oStart && startPiece <= oEnd) startPiece = oEnd + 1;
+        if (endPiece >= oStart && endPiece <= oEnd) endPiece = oStart - 1;
+      }
+    }
+
+    if (startPiece <= endPiece && startPiece >= 0) {
+      t.deselect(startPiece, endPiece, 0);
+    }
+  }
+
+  getContiguousAvailableBytes(torrentId: string, fileIndex: number, fromByte: number): number {
+    const t = this.client.torrents.find((item) => item.infoHash.toLowerCase() === torrentId.toLowerCase());
+    if (!t || !t.files[fileIndex] || !t.pieceLength || !t.bitfield) return 0;
+
+    const file = t.files[fileIndex];
+    if (fromByte >= file.length) return 0;
+    const clampedFrom = Math.max(0, fromByte);
+    const absFrom = file.offset + clampedFrom;
+    const absFileEnd = file.offset + file.length - 1;
+    const startPiece = Math.floor(absFrom / t.pieceLength);
+    const lastFilePiece = Math.min(t.pieces.length - 1, Math.floor(absFileEnd / t.pieceLength));
+
+    let contiguousBytes = 0;
+    for (let p = startPiece; p <= lastFilePiece; p++) {
+      if (!t.bitfield.get(p)) break;
+      const pieceStartAbs = p * t.pieceLength;
+      const pieceEndAbs = Math.min(absFileEnd, (p + 1) * t.pieceLength - 1);
+      const effectiveStart = Math.max(absFrom, pieceStartAbs);
+      if (pieceEndAbs >= effectiveStart) {
+        contiguousBytes += pieceEndAbs - effectiveStart + 1;
+      }
+    }
+    return contiguousBytes;
+  }
+
   getPeers(torrentId: string): PeerInfo[] {
     const t = this.client.torrents.find((item) => item.infoHash.toLowerCase() === torrentId.toLowerCase());
     if (!t) return [];

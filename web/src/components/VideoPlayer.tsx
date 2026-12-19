@@ -34,6 +34,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ torrent, file, initial
   const [selectedAudioIdx, setSelectedAudioIdx] = useState(0);
   const [audioSwitched, setAudioSwitched] = useState(false);
   const [streamStartOffset, setStreamStartOffset] = useState(0);
+  const [bufferHealth, setBufferHealth] = useState<{ state: string; seconds: number } | null>(null);
   const stallTimerRef = useRef<number | undefined>(undefined);
   const [playing, setPlaying] = useState(false);
   const [buffering, setBuffering] = useState(true);
@@ -109,7 +110,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ torrent, file, initial
     setBuffering(true);
 
     if (useRemux) {
-      video.src = api.remuxUrl(torrent.id, file.index, selectedAudioIdx, streamStartOffset);
+      const needsTranscode = probe !== null && !probe.canRemuxCopyVideo;
+      video.src = api.remuxUrl(
+        torrent.id,
+        file.index,
+        selectedAudioIdx,
+        streamStartOffset,
+        probe?.videoCodec,
+        needsTranscode
+      );
     } else {
       video.src = api.streamUrl(torrent.id, file.index);
     }
@@ -117,7 +126,28 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ torrent, file, initial
     if (useRemux) {
       video.play().catch(() => {});
     }
-  }, [torrent.id, file.index, selectedAudioIdx, useRemux, streamStartOffset]);
+  }, [torrent.id, file.index, selectedAudioIdx, useRemux, streamStartOffset, probe?.videoCodec, probe?.canRemuxCopyVideo]);
+
+  // Poll buffer health for current stream every 2s
+  useEffect(() => {
+    let active = true;
+    const poll = () => {
+      api
+        .getStats(torrent.id)
+        .then((res) => {
+          if (!active) return;
+          const b = res.bufferStates?.find((x) => x.fileIndex === file.index);
+          if (b) setBufferHealth({ state: b.state, seconds: b.bufferSeconds });
+        })
+        .catch(() => {});
+    };
+    poll();
+    const id = window.setInterval(poll, 2000);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
+  }, [torrent.id, file.index]);
 
   // Persist watch progress every 5 seconds
   useEffect(() => {
@@ -275,8 +305,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ torrent, file, initial
           subFontSize === 'sm' ? 'text-sm' : subFontSize === 'lg' ? 'text-xl' : 'text-base'
         }`}
         onClick={togglePlay}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
+        onPlay={() => {
+          setPlaying(true);
+          void api.setPlaybackState(torrent.id, file.index, false).catch(() => {});
+        }}
+        onPause={() => {
+          setPlaying(false);
+          void api.setPlaybackState(torrent.id, file.index, true).catch(() => {});
+        }}
         onWaiting={() => {
           if (stallTimerRef.current) window.clearTimeout(stallTimerRef.current);
           stallTimerRef.current = window.setTimeout(() => setBuffering(true), 1500);
@@ -334,6 +370,19 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({ torrent, file, initial
         </div>
 
         <div className="flex items-center gap-3 px-3 py-1.5 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-xs text-zinc-300 font-mono">
+          {bufferHealth && (
+            <span
+              className={
+                bufferHealth.state === 'STARVING'
+                  ? 'text-red-400'
+                  : bufferHealth.state === 'DEGRADED' || bufferHealth.state === 'RECOVERING'
+                    ? 'text-amber-400'
+                    : 'text-emerald-400'
+              }
+            >
+              {bufferHealth.state} ({bufferHealth.seconds}s)
+            </span>
+          )}
           <span>↓ {formatSpeed(torrent.downloadSpeed)}</span>
           <span>{torrent.numPeers} peers</span>
           <span>{(file.progress * 100).toFixed(1)}%</span>

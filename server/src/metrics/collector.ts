@@ -1,10 +1,16 @@
 import os from 'node:os';
+import { monitorEventLoopDelay, type IntervalHistogram } from 'node:perf_hooks';
 
 export interface PerformanceSnapshot {
   uptimeSeconds: number;
   memoryRssMb: number;
   memoryHeapUsedMb: number;
   cpuLoadAvg1m: number;
+  eventLoopDelayMs: {
+    p50: number;
+    p95: number;
+    max: number;
+  };
   avgTimeToMetadataMs: number | null;
   avgTimeToFirstByteMs: number | null;
   avgSeekLatencyMs: number | null;
@@ -20,6 +26,12 @@ export class MetricsCollector {
   private ttfbSamples: number[] = [];
   private seekSamples: number[] = [];
   private readonly maxSamples = 50;
+  private eld: IntervalHistogram;
+
+  constructor() {
+    this.eld = monitorEventLoopDelay({ resolution: 20 });
+    this.eld.enable();
+  }
 
   recordMetadataTime(ms: number): void {
     this.pushSample(this.metadataSamples, ms);
@@ -51,6 +63,11 @@ export class MetricsCollector {
       memoryRssMb: Math.round((mem.rss / 1024 / 1024) * 10) / 10,
       memoryHeapUsedMb: Math.round((mem.heapUsed / 1024 / 1024) * 10) / 10,
       cpuLoadAvg1m: Math.round(os.loadavg()[0] * 100) / 100,
+      eventLoopDelayMs: {
+        p50: Number((this.eld.percentile(50) / 1e6).toFixed(2)),
+        p95: Number((this.eld.percentile(95) / 1e6).toFixed(2)),
+        max: Number((this.eld.max / 1e6).toFixed(2)),
+      },
       avgTimeToMetadataMs: this.avg(this.metadataSamples),
       avgTimeToFirstByteMs: this.avg(this.ttfbSamples),
       avgSeekLatencyMs: this.avg(this.seekSamples),
@@ -60,5 +77,9 @@ export class MetricsCollector {
         seekMs: [...this.seekSamples],
       },
     };
+  }
+
+  destroy(): void {
+    this.eld.disable();
   }
 }
