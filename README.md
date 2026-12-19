@@ -18,12 +18,12 @@ Paste a magnet link, enter an infohash, or drop a `.torrent` file to browse torr
   - **Lossless Video-Copy Remuxing** (`-c:v copy -tag:v hvc1 -c:a aac`) for MKV/HEVC/EAC3 streams, plus VideoToolbox (`h264_videotoolbox`) / `libx264` transcode fallback for legacy codecs without default downscaling.
   - Automatic `ffprobe` audio & subtitle track detection with dropdown selectors, WebVTT extraction for embedded/sidecar `.srt`/`.vtt`/`.ass` subtitles, and local `.srt`/`.vtt` upload.
 - **Persistent Download Manager & Cache Governance:**
-  - Individual file save jobs persisted in SQLite (`downloads` table) with disk-space validation (`100 MB` safety margin), real-time speed/ETA, `download:progress` WebSocket events, and pause/resume/cancel/remove controls.
-  - LRU `CacheManager` enforcing `maxCacheSizeBytes` (`20 GB` default) while protecting active torrent sessions and user-owned `downloadsDir` files.
+  - Individual file save jobs persisted in SQLite (`downloads` table) with duplicate-save prevention, `downloadsDir` containment, disk-space validation (`100 MB` safety margin), byte-for-byte size integrity verification, real-time speed/ETA, `download:progress` WebSocket events, and pause/resume/cancel/remove controls.
+  - LRU `CacheManager` enforcing `maxCacheSizeBytes` (`20 GB` default) while protecting active torrent sessions, paused `downloads` jobs, and user-owned `downloadsDir` files.
 - **Local Library, History & Live Settings:**
   - SQLite WAL persistence for favorites, watch history, and automatic resume positions.
   - Editable **Settings** UI applied live to runtime `AppConfig`, and an expandable **Diagnostics** drawer (connected peers, verified piece bitfield, buffer seconds, event-loop `p95`, cache usage, and active FFmpeg jobs).
-- **Localhost Security:** Binds to `127.0.0.1` by default, validates magnet/infohash inputs and filesystem paths (`safeResolveWithin`), restricts CORS to `127.0.0.1`/`localhost`, and rejects cross-origin mutating requests (`403`).
+- **Localhost Security:** Binds to `127.0.0.1` by default, enforces `Host` header validation against DNS rebinding (`403`), validates magnet/infohash inputs and filesystem paths (`safeResolveWithin`), restricts CORS to `127.0.0.1`/`localhost`, and rejects cross-origin mutating requests (`403`).
 
 ---
 
@@ -140,3 +140,7 @@ Measured on Apple MacBook Air M4 (`15.16 MB` synthetic 720p H.264/AAC MP4 over l
 - [Veloce Turbo Benchmarks](docs/VELOCE_TURBO_BENCHMARKS.md)
 - [Veloce Turbo Engineering Report](docs/VELOCE_TURBO_ENGINEERING_REPORT.md)
 - [Project Status Audit](docs/CURRENT_PROJECT_STATUS_AUDIT.md)
+- [Stage 12 Independent Architecture Audit](docs/VELOCE_STAGE12_INDEPENDENT_AUDIT.md)
+- [Stage 12 Shaped-Network Benchmarks](docs/VELOCE_STAGE12_REAL_WORLD_BENCHMARKS.md)
+- [Stage 12 Reliability & Acceptance Report](docs/VELOCE_STAGE12_RELIABILITY_REPORT.md)
+- [Stage 12 Security Audit](docs/VELOCE_STAGE12_SECURITY_AUDIT.md)
