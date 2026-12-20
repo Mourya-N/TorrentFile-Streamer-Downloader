@@ -118,6 +118,12 @@ npm test
 
 # Run local loopback seeder-leecher E2E integration suite & benchmark
 npx --workspace=server tsx src/__tests__/e2e-local-swarm.mts
+
+# Run Stage 13 real Chromium playback suite (H.264, HEVC, MKV remux, AVI transcode)
+npx --workspace=server tsx src/__tests__/stage13-browser-playback.mts
+
+# Run Stage 13 peer recovery, concurrency, M4 transcode, and cache/integrity suite
+npx --workspace=server tsx src/__tests__/stage13-suite.mts
 ```
 
 Measured on Apple MacBook Air M4 (`15.16 MB` synthetic 720p H.264/AAC MP4 over local `127.0.0.1` WebTorrent seeder–leecher):
@@ -130,6 +136,17 @@ Measured on Apple MacBook Air M4 (`15.16 MB` synthetic 720p H.264/AAC MP4 over l
 | **Forward Seek (10 MB offset)** | `8 ms` |
 | **Backward Seek (2 MB offset)** | `4 ms` |
 | **V8 Heap / Process RSS** | `28.8 MB` / `297.0 MB` |
+
+Real Chromium (`playwright-core`) playback & Stage 13 certification highlights:
+
+| Test Case | Measured Result |
+| :--- | :--- |
+| **H.264/AAC MP4 (Direct Play)** | First frame `198 ms`, `readyState: 4`, `47 ms` fwd / `18 ms` bwd seek |
+| **HEVC/AAC MP4 (Direct Play)** | First frame `303 ms`, `readyState: 4`, `0` errors |
+| **MKV H.264/AC3 (Lossless Remux)** | First frame `121 ms`, `readyState: 4`, `0` errors |
+| **AVI MPEG4/MP3 (Transcode Fallback)** | First frame `222 ms`, `readyState: 4`, `0` errors |
+| **Peer Drop & Reconnect Recovery** | `1,048,576` bytes recovered in `112 ms` at `18.2%` progress |
+| **Stream + 3 Background Downloads** | `21.86 MB/s` primary stream, background throttling verified |
 
 ---
 
@@ -144,3 +161,8 @@ Measured on Apple MacBook Air M4 (`15.16 MB` synthetic 720p H.264/AAC MP4 over l
 - [Stage 12 Shaped-Network Benchmarks](docs/VELOCE_STAGE12_REAL_WORLD_BENCHMARKS.md)
 - [Stage 12 Reliability & Acceptance Report](docs/VELOCE_STAGE12_RELIABILITY_REPORT.md)
 - [Stage 12 Security Audit](docs/VELOCE_STAGE12_SECURITY_AUDIT.md)
+- [Stage 13 Real Browser Playback Report](docs/VELOCE_STAGE13_BROWSER_PLAYBACK.md)
+- [Stage 13 Swarm Resilience & Concurrency](docs/VELOCE_STAGE13_SWARM_RESILIENCE.md)
+- [Stage 13 Long-Duration Stability & Integrity](docs/VELOCE_STAGE13_LONG_DURATION_STABILITY.md)
+- [Stage 13 M4 Transcoding Benchmarks](docs/VELOCE_STAGE13_TRANSCODING_BENCHMARKS.md)
+- [Stage 13 Final Certification Report](docs/VELOCE_STAGE13_FINAL_CERTIFICATION.md)
